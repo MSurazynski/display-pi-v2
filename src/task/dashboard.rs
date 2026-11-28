@@ -1,5 +1,5 @@
 use chrono::Local;
-use image::{DynamicImage, RgbImage};
+use image::{DynamicImage, EncodableLayout, ImageBuffer, RgbImage, Rgba};
 use plotters::{
     backend::{BitMapBackend, DrawingBackend},
     coord::Shift,
@@ -15,7 +15,12 @@ use crate::{
         image_util::image_to_pixmap,
     },
     storage::save_image_to_storage,
-    types::{Day::Today, ImageType::Dashboard, Stage::Processed, TimeOfDay::Morning},
+    types::{
+        Day::Today,
+        ImageType::Dashboard,
+        Stage::{Processed, Raw},
+        TimeOfDay::Morning,
+    },
 };
 
 struct Section<'a> {
@@ -112,6 +117,19 @@ pub async fn run_dashboard_task() {
     }
 
     let img = RgbImage::from_raw(480, 800, buf).expect("buffer has wrong size");
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    save_image_to_storage(
+        Dashboard {
+            stage: Raw,
+            day: Today,
+            time_of_day: Morning,
+        },
+        png,
+    )
+    .await
+    .unwrap();
 
     let mut img = image_to_pixmap(DynamicImage::ImageRgb8(img));
     convert_pixmap_to_epaper_pallete(&mut img);
