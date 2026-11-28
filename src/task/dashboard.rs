@@ -95,7 +95,7 @@ impl<'a> Section<'a> {
             .into_text_style(&self.content_area);
         let day = format!("{weekday}, {day} {month}");
         self.content_area
-            .draw_text(&day, &text_style, (0, 10))
+            .draw_text(&day, &text_style, (0, 20))
             .unwrap();
     }
 }
@@ -104,9 +104,9 @@ fn init_fonts() {
     register_font(
         "yanone",
         FontStyle::Normal,
-        include_bytes!("../../fonts/YanoneKaffeesatz-VariableFont_wght.ttf"),
+        include_bytes!("../../fonts/YanoneKaffeesatz-Bold.ttf"),
     )
-    .unwrap_or_else(|_| panic!("invalid Yanone font"));
+    .unwrap_or_else(|_| panic!("bad font"));
 }
 
 pub async fn run_dashboard_task() {
