@@ -3,7 +3,7 @@ use image::{DynamicImage, EncodableLayout, ImageBuffer, RgbImage, Rgba};
 use plotters::{
     backend::{BitMapBackend, DrawingBackend},
     chart::{ChartBuilder, LabelAreaPosition},
-    coord::Shift,
+    coord::{Shift, combinators::BindKeyPoints},
     drawing::{DrawingArea, IntoDrawingArea},
     element::{Circle, PathElement, Rectangle},
     series::LineSeries,
@@ -187,10 +187,11 @@ impl<'a> Section<'a> {
     }
 
     fn draw_weather_graph(&self, data: &[WeatherPoint], cfg: &WeatherGraphConfig) {
+        let hour_tick_step: u32 = 3; // label every N hours
         let x_range = cfg.min_hour as f64..cfg.max_hour as f64;
         let label_font = ("yanone", 15).into_font();
 
-        // primary coord = temperature, secondary coord = precipitation
+        // primary coord = temperature (left), secondary coord = precipitation (right)
         let mut chart = ChartBuilder::on(&self.content_area)
             .margin(5)
             .set_label_area_size(LabelAreaPosition::Left, 35)
@@ -200,19 +201,26 @@ impl<'a> Section<'a> {
             .unwrap()
             .set_secondary_coord(x_range, cfg.min_precip..cfg.max_precip);
 
-        // left axis + bottom axis
+        let hour_count = (cfg.max_hour - cfg.min_hour + 1) as usize;
+
+        // left axis + bottom axis (ONLY ONCE)
         chart
             .configure_mesh()
             .disable_mesh()
-            .x_labels(7)
+            .x_labels(hour_count) // forces a 1-hour step; formatter hides the ones we don't want
             .x_label_formatter(&|x| {
-                if x.fract().abs() < 1e-6 {
-                    format!("{:02}:00", *x as u32)
+                let h = x.round() as u32;
+                let is_whole_hour = (x - x.round()).abs() < 1e-6;
+                if is_whole_hour
+                    && h.saturating_sub(cfg.min_hour)
+                        .is_multiple_of(hour_tick_step)
+                {
+                    format!("{:02}:00", h)
                 } else {
-                    String::new() // hide non-whole-hour ticks
+                    String::new()
                 }
             })
-            .y_labels(5)
+            .y_labels(7)
             .y_label_formatter(&|t| format!("{:.0}°C", t))
             .label_style(label_font.clone())
             .draw()
@@ -244,12 +252,12 @@ impl<'a> Section<'a> {
             .map(|p| (p.time.hour() as f64, p.precip_mm))
             .collect();
 
-        // precipitation step line (right axis), drawn first so temp sits on top
+        // precipitation: step line, only where it actually rains (right axis)
         chart
             .draw_secondary_series(LineSeries::new(to_steps(&precips), BLUE.stroke_width(2)))
             .unwrap();
 
-        // temperature step line (left axis)
+        // temperature: step line (left axis), drawn last so it's on top
         chart
             .draw_series(LineSeries::new(to_steps(&temps), RED.stroke_width(2)))
             .unwrap();
