@@ -2,16 +2,21 @@ use chrono::Local;
 use image::{DynamicImage, EncodableLayout, ImageBuffer, RgbImage, Rgba};
 use plotters::{
     backend::{BitMapBackend, DrawingBackend},
+    chart::ChartBuilder,
     coord::Shift,
     drawing::{DrawingArea, IntoDrawingArea},
     element::PathElement,
+    series::LineSeries,
     style::{
         BLACK, Color, FontStyle, GREEN, IntoFont, IntoTextStyle, RED, RGBColor, register_font,
+        text_anchor::{HPos, Pos, VPos},
     },
 };
 use resvg::usvg::Font;
 
 use crate::{
+    api,
+    parsers::weather::parse_weather_data,
     render::{
         display::display_image_from_memory,
         dither::{convert_pixmap_to_epaper_pallete, floyd_steinberg},
@@ -98,15 +103,51 @@ impl<'a> Section<'a> {
             .draw_text(&day, &text_style, (0, 20))
             .unwrap();
     }
+
+    async fn add_weather_graph(&self) {
+        // let w = api::weather::fetch_wather().await.unwrap();
+        // let w = parse_weather_data(w);
+        // println!("{:?}", w);
+
+        let data: Vec<(i32, f64)> = vec![
+            (6, 1.0),
+            (7, 2.2),
+            (8, 1.5),
+            (9, 2.6),
+            (10, -1.2),
+            (11, -2.0),
+            (12, 0.5),
+        ];
+
+        let text_style = ("yanone", 15)
+            .into_font()
+            .style(FontStyle::Bold)
+            .with_color(BLACK)
+            .into_text_style(&self.content_area)
+            .pos(Pos::new(HPos::Left, VPos::Center));
+
+        let mut chart_builder = ChartBuilder::on(&self.content_area);
+        chart_builder.set_left_and_bottom_label_area_size(20);
+        let mut chart_context = chart_builder.build_cartesian_2d(6..12, -5.0..5.0).unwrap();
+
+        chart_context
+            .draw_series(LineSeries::new(data, &BLACK))
+            .unwrap();
+
+        chart_context
+            .configure_mesh()
+            .disable_mesh()
+            .draw()
+            .unwrap();
+    }
 }
 
 fn init_fonts() {
-    register_font(
-        "yanone",
-        FontStyle::Normal,
-        include_bytes!("../../fonts/YanoneKaffeesatz-Bold.ttf"),
-    )
-    .unwrap_or_else(|_| panic!("bad font"));
+    let bold: &'static [u8] = include_bytes!("../../fonts/YanoneKaffeesatz-Bold.ttf");
+
+    register_font("yanone", FontStyle::Bold, bold).unwrap_or_else(|_| panic!("bad font"));
+    register_font("yanone", FontStyle::Normal, bold).unwrap_or_else(|_| panic!("bad font"));
+    register_font("sans-serif", FontStyle::Normal, bold).unwrap_or_else(|_| panic!("bad font"));
 }
 
 pub async fn run_dashboard_task() {
@@ -129,6 +170,7 @@ pub async fn run_dashboard_task() {
         garbage_section.draw_line_borders();
 
         day_section.add_header_text();
+        weather_section.add_weather_graph().await;
     }
 
     let img = RgbImage::from_raw(480, 800, buf).expect("buffer has wrong size");

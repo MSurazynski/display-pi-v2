@@ -32,6 +32,7 @@ pub async fn save_image_to_storage(
 
     let mut file = tokio::fs::File::create(output_path.clone()).await?;
     file.write_all(&image_bytes).await?;
+    file.flush().await.unwrap();
 
     info!("{} saved in {:?}", image_type.as_str(), &output_path);
     Ok(())

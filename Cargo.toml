@@ -9,7 +9,7 @@ chrono = "0.4.44"
 clap = { version = "4.6.10", features = ["derive"] }
 image = "0.25.10"
 itertools = "0.14.0"
-plotters = { version = "0.3.7", default-features = false, features = ["bitmap_backend", "ab_glyph"] }
+plotters = { version = "0.3.7", default-features = false, features = ["bitmap_backend", "ab_glyph", "line_series"] }
 png = "0.18.1"
 reqwest = { version = "0.13.3", features = ["blocking", "json", "query"] }
 resvg = "0.47.0"
