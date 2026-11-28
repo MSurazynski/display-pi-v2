@@ -1,14 +1,15 @@
-use chrono::Local;
+use chrono::{Local, NaiveDate, NaiveDateTime, Timelike};
 use image::{DynamicImage, EncodableLayout, ImageBuffer, RgbImage, Rgba};
 use plotters::{
     backend::{BitMapBackend, DrawingBackend},
-    chart::ChartBuilder,
+    chart::{ChartBuilder, LabelAreaPosition},
     coord::Shift,
     drawing::{DrawingArea, IntoDrawingArea},
-    element::PathElement,
+    element::{Circle, PathElement, Rectangle},
     series::LineSeries,
     style::{
-        BLACK, Color, FontStyle, GREEN, IntoFont, IntoTextStyle, RED, RGBColor, register_font,
+        BLACK, BLUE, Color, FontStyle, GREEN, IntoFont, IntoTextStyle, RED, RGBColor,
+        register_font,
         text_anchor::{HPos, Pos, VPos},
     },
 };
@@ -35,6 +36,81 @@ struct Section<'a> {
     content_area: DrawingArea<BitMapBackend<'a>, Shift>,
     height: u32,
     width: u32,
+}
+
+pub struct WeatherPoint {
+    pub time: NaiveDateTime,
+    pub temp_c: f64,
+    pub precip_mm: f64,
+}
+
+pub struct WeatherGraphConfig {
+    pub min_hour: u32,
+    pub max_hour: u32,
+    pub min_temp: f64,
+    pub max_temp: f64,
+    pub min_precip: f64,
+    pub max_precip: f64,
+}
+
+impl WeatherGraphConfig {
+    pub fn from_data(data: &[WeatherPoint]) -> Self {
+        fn min_max(values: impl Iterator<Item = f64>) -> (f64, f64) {
+            let (lo, hi) = values.fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            if lo > hi {
+                (0.0, 1.0)
+            } else if lo == hi {
+                (lo - 0.5, hi + 0.5)
+            } else {
+                (lo, hi)
+            }
+        }
+
+        let (min_hour, max_hour) = min_max(data.iter().map(|p| p.time.hour() as f64));
+        let (min_temp, max_temp) = min_max(data.iter().map(|p| p.temp_c));
+        let (min_precip, max_precip) = min_max(data.iter().map(|p| p.precip_mm));
+
+        Self {
+            min_hour: min_hour.max(0.0) as u32,
+            max_hour: max_hour.ceil() as u32,
+            min_temp,
+            max_temp,
+            min_precip,
+            max_precip,
+        }
+    }
+}
+
+fn mock_weather() -> Vec<WeatherPoint> {
+    let day = NaiveDate::from_ymd_opt(2026, 11, 29).unwrap();
+    let temps = [
+        3.1, 2.8, 2.5, 2.9, 4.2, 5.8, 7.1, 8.3, 9.0, 9.4, 9.1, 8.2, 7.0, 6.1, 5.4, 4.9, 4.5, 4.1,
+    ];
+    let precip = [
+        0.0, 0.0, 0.1, 0.4, 1.2, 0.8, 0.2, 0.0, 0.0, 0.0, 0.3, 1.5, 2.4, 1.1, 0.4, 0.0, 0.0, 0.0,
+    ];
+
+    (0..temps.len())
+        .map(|i| WeatherPoint {
+            time: day.and_hms_opt(6 + i as u32, 0, 0).unwrap(),
+            temp_c: temps[i],
+            precip_mm: precip[i],
+        })
+        .collect()
+}
+
+fn to_steps(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut out = Vec::with_capacity(points.len() * 2);
+    for w in points.windows(2) {
+        let (x0, y0) = w[0];
+        let (x1, _) = w[1];
+        out.push((x0, y0));
+        out.push((x1, y0));
+    }
+    if let Some(&last) = points.last() {
+        out.push(last);
+    }
+    out
 }
 
 impl<'a> Section<'a> {
@@ -105,39 +181,77 @@ impl<'a> Section<'a> {
     }
 
     async fn add_weather_graph(&self) {
-        // let w = api::weather::fetch_wather().await.unwrap();
-        // let w = parse_weather_data(w);
-        // println!("{:?}", w);
+        let data = mock_weather();
+        let cfg = WeatherGraphConfig::from_data(&data);
+        self.draw_weather_graph(&data, &cfg);
+    }
 
-        let data: Vec<(i32, f64)> = vec![
-            (6, 1.0),
-            (7, 2.2),
-            (8, 1.5),
-            (9, 2.6),
-            (10, -1.2),
-            (11, -2.0),
-            (12, 0.5),
-        ];
+    fn draw_weather_graph(&self, data: &[WeatherPoint], cfg: &WeatherGraphConfig) {
+        let x_range = cfg.min_hour as f64..cfg.max_hour as f64;
+        let label_font = ("yanone", 15).into_font();
 
-        let text_style = ("yanone", 15)
-            .into_font()
-            .style(FontStyle::Bold)
-            .with_color(BLACK)
-            .into_text_style(&self.content_area)
-            .pos(Pos::new(HPos::Left, VPos::Center));
+        // primary coord = temperature, secondary coord = precipitation
+        let mut chart = ChartBuilder::on(&self.content_area)
+            .margin(5)
+            .set_label_area_size(LabelAreaPosition::Left, 35)
+            .set_label_area_size(LabelAreaPosition::Right, 40)
+            .set_label_area_size(LabelAreaPosition::Bottom, 20)
+            .build_cartesian_2d(x_range.clone(), cfg.min_temp..cfg.max_temp)
+            .unwrap()
+            .set_secondary_coord(x_range, cfg.min_precip..cfg.max_precip);
 
-        let mut chart_builder = ChartBuilder::on(&self.content_area);
-        chart_builder.set_left_and_bottom_label_area_size(20);
-        let mut chart_context = chart_builder.build_cartesian_2d(6..12, -5.0..5.0).unwrap();
-
-        chart_context
-            .draw_series(LineSeries::new(data, &BLACK))
-            .unwrap();
-
-        chart_context
+        // left axis + bottom axis
+        chart
             .configure_mesh()
             .disable_mesh()
+            .x_labels(7)
+            .x_label_formatter(&|x| {
+                if x.fract().abs() < 1e-6 {
+                    format!("{:02}:00", *x as u32)
+                } else {
+                    String::new() // hide non-whole-hour ticks
+                }
+            })
+            .y_labels(5)
+            .y_label_formatter(&|t| format!("{:.0}°C", t))
+            .label_style(label_font.clone())
             .draw()
+            .unwrap();
+
+        // right axis
+        chart
+            .configure_secondary_axes()
+            .y_labels(5)
+            .y_label_formatter(&|p| format!("{:.1}mm", p))
+            .label_style(label_font.clone())
+            .draw()
+            .unwrap();
+
+        let in_range = |p: &&WeatherPoint| {
+            let h = p.time.hour();
+            h >= cfg.min_hour && h <= cfg.max_hour
+        };
+
+        let temps: Vec<(f64, f64)> = data
+            .iter()
+            .filter(in_range)
+            .map(|p| (p.time.hour() as f64, p.temp_c))
+            .collect();
+
+        let precips: Vec<(f64, f64)> = data
+            .iter()
+            .filter(in_range)
+            .map(|p| (p.time.hour() as f64, p.precip_mm))
+            .collect();
+
+        // precipitation step line (right axis), drawn first so temp sits on top
+        chart
+            .draw_secondary_series(LineSeries::new(to_steps(&precips), BLUE.stroke_width(2)))
+            .unwrap();
+
+        // temperature step line (left axis)
+        chart
+            .draw_series(LineSeries::new(to_steps(&temps), RED.stroke_width(2)))
             .unwrap();
     }
 }
