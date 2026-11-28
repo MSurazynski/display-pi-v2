@@ -5,8 +5,11 @@ use plotters::{
     coord::Shift,
     drawing::{DrawingArea, IntoDrawingArea},
     element::PathElement,
-    style::{BLACK, Color, FontStyle, GREEN, IntoTextStyle, RED, RGBColor},
+    style::{
+        BLACK, Color, FontStyle, GREEN, IntoFont, IntoTextStyle, RED, RGBColor, register_font,
+    },
 };
+use resvg::usvg::Font;
 
 use crate::{
     render::{
@@ -85,7 +88,9 @@ impl<'a> Section<'a> {
         let month = now.format("%B");
         let day = now.format("%d");
 
-        let text_style = ("Yanone Kaffeesatz", 40, FontStyle::Bold)
+        let text_style = ("yanone", 40)
+            .into_font()
+            .style(FontStyle::Bold)
             .with_color(BLACK)
             .into_text_style(&self.content_area);
         let day = format!("{weekday}, {day} {month}");
@@ -95,7 +100,17 @@ impl<'a> Section<'a> {
     }
 }
 
+fn init_fonts() {
+    register_font(
+        "yanone",
+        FontStyle::Normal,
+        include_bytes!("../../fonts/YanoneKaffeesatz-VariableFont_wght.ttf"),
+    )
+    .unwrap_or_else(|_| panic!("invalid Yanone font"));
+}
+
 pub async fn run_dashboard_task() {
+    init_fonts();
     let mut buf = vec![0u8; (480 * 800 * 3) as usize];
 
     {
